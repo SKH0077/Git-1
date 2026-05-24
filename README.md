@@ -43,6 +43,26 @@ Each line of the output file is a JSON record:
 
 Failed fetches are written as `{"url": "...", "depth": N, "error": "..."}`.
 
+## Web UI
+
+A Flask app exposes the crawler in the browser:
+
+```bash
+.venv/bin/python app.py
+# open http://localhost:8000
+```
+
+Web crawls are capped (10 pages, depth 2, 45s budget) to fit free-tier request timeouts.
+
+### Deploy to Render
+
+1. Go to https://render.com → New → Blueprint
+2. Connect the `SKH0077/Git-1` repo
+3. Render detects `render.yaml` and provisions a free web service
+4. After ~2 min you'll get a public URL like `https://git-1-crawler.onrender.com`
+
+Note: Render free tier sleeps after 15 min of inactivity (first request after sleep takes ~30s to wake).
+
 ## Notes
 
 - Stays on the start domain (and its subdomains).

@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Git-1 Crawler</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-hover: #0ea5e9;
+      --danger: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    .wrap { max-width: 1000px; margin: 0 auto; padding: 32px 20px 64px; }
+    h1 { margin: 0 0 6px; font-size: 28px; }
+    .sub { color: var(--muted); margin-bottom: 24px; }
+    form {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px;
+      display: grid;
+      gap: 14px;
+    }
+    label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+    input[type=url], input[type=number] {
+      width: 100%;
+      background: #0b1220;
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 10px 12px;
+      font: inherit;
+    }
+    input:focus { outline: none; border-color: var(--accent); }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    button {
+      background: var(--accent);
+      color: #0b1220;
+      border: 0;
+      padding: 11px 18px;
+      border-radius: 6px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 15px;
+    }
+    button:hover { background: var(--accent-hover); }
+    .error {
+      background: rgba(248, 113, 113, 0.1);
+      border: 1px solid var(--danger);
+      color: var(--danger);
+      padding: 10px 14px;
+      border-radius: 6px;
+      margin: 16px 0;
+    }
+    .meta { color: var(--muted); margin: 22px 0 10px; font-size: 14px; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    th, td {
+      text-align: left;
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th { background: #0b1220; font-size: 13px; color: var(--muted); font-weight: 600; }
+    tr:last-child td { border-bottom: 0; }
+    td a { color: var(--accent); text-decoration: none; word-break: break-all; }
+    td a:hover { text-decoration: underline; }
+    .excerpt { color: var(--muted); font-size: 13px; max-width: 420px; }
+    .status-ok { color: #4ade80; font-weight: 600; }
+    .status-err { color: var(--danger); font-weight: 600; }
+    .empty { color: var(--muted); padding: 24px; text-align: center; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; }
+    .caps { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Git-1 Crawler</h1>
+    <p class="sub">Enter a URL. Same-domain BFS, robots.txt respected, rate-limited.</p>
+
+    {% if error %}<div class="error">{{ error }}</div>{% endif %}
+
+    <form method="post">
+      <div>
+        <label for="url">Start URL</label>
+        <input type="url" id="url" name="url" placeholder="https://example.com" required value="{{ url or '' }}">
+      </div>
+      <div class="row">
+        <div>
+          <label for="max_pages">Max pages (cap {{ max_pages_cap }})</label>
+          <input type="number" id="max_pages" name="max_pages" min="1" max="{{ max_pages_cap }}" value="{{ max_pages or 5 }}">
+        </div>
+        <div>
+          <label for="max_depth">Max depth (cap {{ max_depth_cap }})</label>
+          <input type="number" id="max_depth" name="max_depth" min="0" max="{{ max_depth_cap }}" value="{{ max_depth or 1 }}">
+        </div>
+      </div>
+      <div>
+        <button type="submit">Crawl</button>
+        <div class="caps">Capped for free-tier hosting. CLI version (no caps): <code>python crawler.py &lt;url&gt;</code></div>
+      </div>
+    </form>
+
+    {% if records is defined %}
+      <p class="meta">Crawled {{ records|length }} record(s) in {{ elapsed }}s.</p>
+      {% if records %}
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>URL / Title</th>
+              <th>Status</th>
+              <th>Depth</th>
+              <th>Excerpt</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for r in records %}
+              <tr>
+                <td>{{ loop.index }}</td>
+                <td>
+                  <a href="{{ r.url }}" target="_blank" rel="noopener">{{ r.url }}</a>
+                  {% if r.title %}<div style="margin-top:4px;font-weight:600;">{{ r.title }}</div>{% endif %}
+                </td>
+                <td>
+                  {% if r.error %}
+                    <span class="status-err">err</span>
+                  {% else %}
+                    <span class="status-ok">{{ r.status }}</span>
+                  {% endif %}
+                </td>
+                <td>{{ r.depth }}</td>
+                <td class="excerpt">
+                  {% if r.error %}{{ r.error }}{% else %}{{ r.text_excerpt[:220] }}{% if r.text_excerpt|length > 220 %}…{% endif %}{% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      {% else %}
+        <div class="empty">No pages crawled. Try a different URL or increase depth.</div>
+      {% endif %}
+    {% endif %}
+  </div>
+</body>
+</html>

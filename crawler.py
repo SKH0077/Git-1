@@ -67,10 +67,11 @@ def extract(html: str, base_url: str) -> dict:
     return {"title": title, "h1": h1, "text_excerpt": text[:500], "links": links}
 
 
-def crawl(start_url: str, max_pages: int, max_depth: int, delay: float, out_path: str) -> None:
+def crawl_iter(start_url: str, max_pages: int, max_depth: int, delay: float, deadline: float | None = None):
+    """Yield one record per page as crawling progresses. Stops at max_pages, deadline, or empty queue."""
     root_host = urlparse(start_url).netloc.lower()
     if not root_host:
-        sys.exit(f"Invalid start URL: {start_url}")
+        raise ValueError(f"Invalid start URL: {start_url}")
     robots = load_robots(start_url)
 
     session = requests.Session()
@@ -78,53 +79,61 @@ def crawl(start_url: str, max_pages: int, max_depth: int, delay: float, out_path
 
     queue: deque[tuple[str, int]] = deque([(normalize(start_url), 0)])
     visited: set[str] = set()
+    pages_yielded = 0
+
+    while queue and pages_yielded < max_pages:
+        if deadline and time.monotonic() > deadline:
+            break
+        url, depth = queue.popleft()
+        if url in visited:
+            continue
+        visited.add(url)
+
+        if not robots.can_fetch(USER_AGENT, url):
+            continue
+        if url.lower().endswith(SKIP_EXTENSIONS):
+            continue
+
+        try:
+            resp = session.get(url, timeout=10, allow_redirects=True)
+        except requests.RequestException as e:
+            yield {"url": url, "depth": depth, "error": str(e)}
+            continue
+
+        content_type = resp.headers.get("Content-Type", "")
+        if "html" not in content_type.lower():
+            continue
+
+        data = extract(resp.text, resp.url)
+        record = {
+            "url": resp.url,
+            "status": resp.status_code,
+            "depth": depth,
+            "title": data["title"],
+            "h1": data["h1"],
+            "text_excerpt": data["text_excerpt"],
+            "links": data["links"],
+        }
+        yield record
+        pages_yielded += 1
+
+        if depth < max_depth:
+            for link in data["links"]:
+                if link not in visited and same_domain(link, root_host):
+                    queue.append((link, depth + 1))
+
+        time.sleep(delay)
+
+
+def crawl(start_url: str, max_pages: int, max_depth: int, delay: float, out_path: str) -> None:
     pages_written = 0
-
     with open(out_path, "w", encoding="utf-8") as fout:
-        while queue and pages_written < max_pages:
-            url, depth = queue.popleft()
-            if url in visited:
-                continue
-            visited.add(url)
-
-            if not robots.can_fetch(USER_AGENT, url):
-                continue
-            if url.lower().endswith(SKIP_EXTENSIONS):
-                continue
-
-            try:
-                resp = session.get(url, timeout=15, allow_redirects=True)
-            except requests.RequestException as e:
-                rec = {"url": url, "depth": depth, "error": str(e)}
-                fout.write(json.dumps(rec) + "\n")
-                continue
-
-            content_type = resp.headers.get("Content-Type", "")
-            if "html" not in content_type.lower():
-                continue
-
-            data = extract(resp.text, resp.url)
-            record = {
-                "url": resp.url,
-                "status": resp.status_code,
-                "depth": depth,
-                "title": data["title"],
-                "h1": data["h1"],
-                "text_excerpt": data["text_excerpt"],
-                "links": data["links"],
-            }
+        for record in crawl_iter(start_url, max_pages, max_depth, delay):
             fout.write(json.dumps(record, ensure_ascii=False) + "\n")
             fout.flush()
-            pages_written += 1
-            print(f"[{pages_written}/{max_pages}] depth={depth} {resp.status_code} {resp.url}", flush=True)
-
-            if depth < max_depth:
-                for link in data["links"]:
-                    if link not in visited and same_domain(link, root_host):
-                        queue.append((link, depth + 1))
-
-            time.sleep(delay)
-
+            if "error" not in record:
+                pages_written += 1
+                print(f"[{pages_written}/{max_pages}] depth={record['depth']} {record['status']} {record['url']}", flush=True)
     print(f"Done. Wrote {pages_written} pages to {out_path}", flush=True)
 
 
