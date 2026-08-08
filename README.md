@@ -63,6 +63,21 @@ Web crawls are capped (10 pages, depth 2, 45s budget) to fit free-tier request t
 
 Note: Render free tier sleeps after 15 min of inactivity (first request after sleep takes ~30s to wake).
 
+## MCP servers
+
+`.mcp.json` registers the [Exa](https://exa.ai) search MCP server for this project. The key is read from
+the environment, never committed:
+
+```bash
+export EXA_API_KEY=your-exa-api-key
+```
+
+Claude Code picks up `.mcp.json` on startup and prompts once to approve the server. Verify with:
+
+```bash
+claude mcp list
+```
+
 ## Notes
 
 - Stays on the start domain (and its subdomains).
